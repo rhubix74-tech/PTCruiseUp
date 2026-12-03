@@ -1,0 +1,8 @@
+{
+  "name": "pttube-extractor-europe",
+  "main": "index.js",
+  "compatibility_date": "2026-12-03",
+  "placement": {
+    "region": "gcp:europe-west1"
+  }
+}

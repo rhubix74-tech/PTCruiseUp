@@ -1,0 +1,8 @@
+{
+  "name": "pttube-extractor-east",
+  "main": "index.js",
+  "compatibility_date": "2026-12-03",
+  "placement": {
+    "region": "aws:us-east-1"
+  }
+}
