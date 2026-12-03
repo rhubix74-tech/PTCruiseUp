@@ -733,7 +733,7 @@ async function pubStreams(id) {
 // whether a returned media URL is fetchable, and which public servers are up. Open /api/diag?k=TOKEN
 async function diag(req, id, env = {}) {
   const cf = req.cf || {};
-  const out = { time: new Date().toISOString(), colo: cf.colo || '?', country: cf.country || '?', video: id, clients: [], media: null, public: [] };
+  const out = { time: new Date().toISOString(), colo: cf.colo || '?', country: cf.country || '?', placement: req.headers.get('cf-placement') || null, video: id, clients: [], media: null, public: [] };
   if (!/^[\w-]{11}$/.test(id || '')) throw new Error('bad id');
   let sample = null;
   for (const [client, ua] of CLIENTS) {
@@ -798,7 +798,10 @@ async function diag(req, id, env = {}) {
       }
       return {
         name: index === 0 ? 'east' : 'europe', worker: root.origin,
+        // `colo` is the ingress colo; `cf-placement` identifies the actual
+        // Smart Placement execution location when Cloudflare supplies it.
         colo: regionalDiagnostic.colo || diagRes.headers.get('x-pt-colo') || '?',
+        placement: diagRes.headers.get('cf-placement') || regionalDiagnostic.placement || diagRes.headers.get('x-pt-placement') || null,
         diagnostic: { clients: regionalDiagnostic.clients || [], media: regionalDiagnostic.media || null },
         extraction: { status: 'ok', videoFormats: video.length, audioAvailable: audio, extractionClient: streamBody.extractionClient || null },
         media, elapsedMs: Date.now() - started
@@ -918,7 +921,7 @@ export default {
   async fetch(req, env) {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
     const r = await handle(req, env);
-    if (new URL(req.url).pathname.startsWith('/api/')) { const h = new Headers(r.headers); for (const k in CORS) h.set(k, CORS[k]); h.set('x-pt-colo', (req.cf && req.cf.colo) || '?'); return new Response(r.body, { status: r.status, headers: h }); }
+    if (new URL(req.url).pathname.startsWith('/api/')) { const h = new Headers(r.headers); for (const k in CORS) h.set(k, CORS[k]); h.set('x-pt-colo', (req.cf && req.cf.colo) || '?'); h.set('x-pt-placement', req.headers.get('cf-placement') || '?'); return new Response(r.body, { status: r.status, headers: h }); }
     return r;
   },
 };
@@ -953,7 +956,7 @@ const handleObj = {
     if (env.TOKEN && u.searchParams.get('k') !== env.TOKEN) return json(401, { error: 'bad or missing access token' });
     try {
       if (u.pathname === '/api/ping') return json(200, { ok: true });
-      if (u.pathname === '/api/region-info') return json(200, { ok: true, role: 'coordinator', colo: (req.cf && req.cf.colo) || '?', country: (req.cf && req.cf.country) || '?', regionalWorkersConfigured: [env.REGION_WORKER_1, env.REGION_WORKER_2].filter(Boolean).length });
+      if (u.pathname === '/api/region-info') return json(200, { ok: true, role: 'coordinator', colo: (req.cf && req.cf.colo) || '?', country: (req.cf && req.cf.country) || '?', placement: req.headers.get('cf-placement') || null, regionalWorkersConfigured: [env.REGION_WORKER_1, env.REGION_WORKER_2].filter(Boolean).length });
       if (u.pathname === '/api/bg-proxy') return await bgProxy(req);
       if (u.pathname === '/api/search') return json(200, await search(u.searchParams.get('q') || '', u.searchParams.get('type') || ''));
       if (u.pathname === '/api/channel') return json(200, await channelApi(u.searchParams));
