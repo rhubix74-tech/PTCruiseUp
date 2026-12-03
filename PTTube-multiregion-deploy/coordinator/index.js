@@ -731,7 +731,7 @@ async function pubStreams(id) {
 
 // Diagnostics: which Cloudflare data center served this request, what each YouTube client answered,
 // whether a returned media URL is fetchable, and which public servers are up. Open /api/diag?k=TOKEN
-async function diag(req, id) {
+async function diag(req, id, env = {}) {
   const cf = req.cf || {};
   const out = { time: new Date().toISOString(), colo: cf.colo || '?', country: cf.country || '?', video: id, clients: [], media: null, public: [] };
   if (!/^[\w-]{11}$/.test(id || '')) throw new Error('bad id');
@@ -761,6 +761,53 @@ async function diag(req, id) {
     try { const r = await fetch(url, { headers: { 'user-agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(8000) }); return { kind, host: new URL(b).host, status: r.status, ms: Date.now() - t0 }; }
     catch (e) { return { kind, host: new URL(b).host, error: String((e && e.message) || e).slice(0, 80), ms: Date.now() - t0 }; }
   }));
+
+  // Explicitly inspect each configured regional Worker. The regional /api/diag call
+  // reports that Worker's own colo/client results; /api/streams separately verifies
+  // that it can return usable formats. This does not recurse because regional Workers
+  // are deployed as extractors, not coordinators.
+  const regionalBases = [env.REGION_WORKER_1, env.REGION_WORKER_2].filter(Boolean);
+  out.regions = await Promise.all(regionalBases.map(async (base, index) => {
+    const started = Date.now();
+    let root;
+    try {
+      root = new URL(base);
+      if (root.protocol !== 'https:' || root.username || root.password) throw new Error('regional worker URL must be HTTPS');
+      const auth = env.TOKEN ? '&k=' + encodeURIComponent(env.TOKEN) : '';
+      const diagUrl = new URL('/api/diag?id=' + encodeURIComponent(id) + auth, root);
+      const diagRes = await fetch(diagUrl, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(25000) });
+      let regionalDiagnostic = null;
+      if (diagRes.ok) regionalDiagnostic = await diagRes.json();
+      else throw new Error('regional diagnostic HTTP ' + diagRes.status);
+
+      const streamUrl = new URL('/api/streams?id=' + encodeURIComponent(id) + '&fresh=1' + auth, root);
+      const streamRes = await fetch(streamUrl, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(25000) });
+      const streamBody = await streamRes.json().catch(() => ({}));
+      if (!streamRes.ok) throw new Error('regional streams HTTP ' + streamRes.status + ': ' + (streamBody.error || 'unknown error'));
+      const video = Array.isArray(streamBody.video) ? streamBody.video : [];
+      const audio = !!streamBody.audio;
+      let media = null;
+      const candidate = video.find(v => v && v.url);
+      if (candidate) {
+        try {
+          const mediaUrl = new URL(candidate.url, root);
+          const mr = await fetch(mediaUrl, { headers: { range: 'bytes=0-1' }, signal: AbortSignal.timeout(12000) });
+          media = { status: mr.status, ok: mr.ok || mr.status === 206, contentType: mr.headers.get('content-type') || 'unknown' };
+          try { await mr.body?.cancel(); } catch {}
+        } catch (e) { media = { error: String((e && e.message) || e).slice(0, 160), ok: false }; }
+      }
+      return {
+        name: index === 0 ? 'east' : 'europe', worker: root.origin,
+        colo: regionalDiagnostic.colo || diagRes.headers.get('x-pt-colo') || '?',
+        diagnostic: { clients: regionalDiagnostic.clients || [], media: regionalDiagnostic.media || null },
+        extraction: { status: 'ok', videoFormats: video.length, audioAvailable: audio, extractionClient: streamBody.extractionClient || null },
+        media, elapsedMs: Date.now() - started
+      };
+    } catch (e) {
+      return { name: index === 0 ? 'east' : 'europe', worker: root ? root.origin : String(base), status: 'error', error: String((e && e.message) || e).slice(0, 240), elapsedMs: Date.now() - started };
+    }
+  }));
+  out.regionalWorkersConfigured = regionalBases.length;
   return out;
 }
 
@@ -911,7 +958,7 @@ const handleObj = {
       if (u.pathname === '/api/search') return json(200, await search(u.searchParams.get('q') || '', u.searchParams.get('type') || ''));
       if (u.pathname === '/api/channel') return json(200, await channelApi(u.searchParams));
       if (u.pathname === '/api/playlist') return json(200, await playlistApi(u.searchParams));
-      if (u.pathname === '/api/diag') return json(200, await diag(req, u.searchParams.get('id') || 'HwAPLk_sQ3w'));
+      if (u.pathname === '/api/diag') return json(200, await diag(req, u.searchParams.get('id') || 'HwAPLk_sQ3w', env));
       if (u.pathname === '/api/pub') return json(200, await pubStreams(u.searchParams.get('id')));
       if (u.pathname === '/api/instances') return json(200, await discoverPublicInstances(u.searchParams.get('refresh') === '1'));
       if (u.pathname === '/api/comments') return json(200, await comments(u.searchParams.get('id'), u.searchParams.get('c') || ''));
