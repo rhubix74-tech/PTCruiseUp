@@ -1,5 +1,10 @@
 {
-  "name": "pttube-coordinator",
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "pttube-multiregion-coordinator",
   "main": "index.js",
-  "compatibility_date": "2026-12-03"
+  "compatibility_date": "2026-12-03",
+  "vars": {
+    "REGION_WORKER_1": "https://pttube-extractor-east.rhubix74.workers.dev",
+    "REGION_WORKER_2": "https://pttube-extractor-europe.rhubix74.workers.dev"
+  }
 }
