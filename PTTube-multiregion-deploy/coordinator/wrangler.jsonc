@@ -4,7 +4,8 @@
   "main": "index.js",
   "compatibility_date": "2026-12-03",
   "vars": {
-    "REGION_WORKER_1": "https://pttube-extractor-east.rhubix74.workers.dev",
-    "REGION_WORKER_2": "https://pttube-extractor-europe.rhubix74.workers.dev"
+    "REGION_WORKER_US_WEST": "https://pttube.rhubix74.workers.dev",
+    "REGION_WORKER_US_EAST": "https://pttube-extractor-east.rhubix74.workers.dev",
+    "REGION_WORKER_EUROPE": "https://pttube-extractor-europe.rhubix74.workers.dev"
   }
 }
